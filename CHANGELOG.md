@@ -4,6 +4,38 @@ All notable changes to the "sfdc-atlas" extension will be documented in this fil
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.1.1] - 2026-12-01
+
+### Fixed
+
+- **Drag & drop delle classi tra cartelle virtuali** — Il controller dichiarava solo un MIME proprietario (`application/vnd.sfdcVirtualFolders.apexClass`), ma VS Code consegna i drop interni a una tree view sotto `application/vnd.code.tree.<viewId minuscolo>`. Ora `dragMimeTypes`/`dropMimeTypes` includono il MIME interno dell'albero (`application/vnd.code.tree.sfdcvirtualapexfolders`), quindi il trascinamento di classi e trigger viene accettato e consegnato a `handleDrop`.
+- **Lettura del payload di drop** — I path vengono letti dal MIME proprietario e, in fallback, dagli item esposti da VS Code in `DataTransferItem.value`; un payload non riconosciuto (per esempio il JSON interno `{ id, itemHandles }`) viene ignorato invece di far fallire l'operazione con `JSON.parse`.
+- **Selezione multipla** — La vista Virtual Folders ora usa `canSelectMany: true`, così è possibile trascinare più classi in una volta (il codice di drop iterava già su una lista di file).
+- **Drop su cartella segnaposto** — Il drop sull'item "No Apex classes, triggers, or LWC components found" non viene più interpretato come drop sulla root (che avrebbe rimosso `@path`): ora è un no-op.
+
+## [0.1.0] - 2026-10-31
+
+### Fixed
+
+- **Bug critico** — `applyOrUpdatePathAnnotation` ora sostituisce **solo la riga `@path`** dentro il blocco JSDoc esistente, preservando tutte le altre annotazioni (`@tag`, `@description`, ecc.). In precedenza l'intero blocco veniva rimpiazzato con un blocco che conteneva solo `@path`, cancellando tutti gli altri tag.
+- **Bug drag & drop alla root** — Trascinare un file sulla root (nessuna cartella target) rimuoveva correttamente l'annotazione `@path` invece di scrivere `@path ` (valore vuoto) che rendeva il file in stato inconsistente.
+- **Theme listener** — Il listener `onDidChangeActiveColorTheme` viene ora registrato in `context.subscriptions` e rimosso correttamente alla disattivazione dell'estensione, eliminando l'accumulo di listener orfani.
+- **Watcher file → pannello UML** — Le modifiche ai file Apex, trigger e LWC ora aggiornano automaticamente anche il pannello UML (in precedenza solo Virtual Folders e Virtual Tags venivano aggiornati).
+- **Filtro tag** — Il filtro nella vista Virtual Tags ora usa **corrispondenza substring** (es. "bill" trova "billing") invece della corrispondenza esatta.
+- **Dispose EventEmitter** — `VirtualFoldersProvider` e `TagViewProvider` ora effettuano correttamente il dispose dell'EventEmitter interno.
+- **Minimap viewport** — La minimap usa `graph.getBBox()` per il bounding box reale dei nodi invece di `paper.getArea()` (dimensione viewport), rispecchiando correttamente tutti i nodi anche fuori schermo.
+
+### Changed / Improved (UML Diagram)
+
+- **Nodi UML ristrutturati** — I nodi usano ora markup SVG strutturato con header colorato separato dal body: il titolo è in grassetto e centrato nell'header, le righe di campi e metodi sono in monospace nel body. Ogni tipo di entità (Class, Abstract, Interface, Trigger, LWC) ha una palette di colori distinta per header/body/separatore.
+- **Stereotipi UML** — I nodi mostrano ora il tag «abstract», «interface», «trigger», «lwc» nell'header, migliorando la leggibilità anche per chi non distingue i colori.
+- **Separatore SVG** — Il separatore tra campi e metodi è ora una linea SVG `<line>` precisa al pixel, non più caratteri Unicode `─` ripetuti che potevano non allinearsi con il bordo del nodo.
+- **Tooltip al mouseover** — Hovering su un nodo per 500ms mostra un tooltip con: nome entità, tipo, numero di metodi, numero di proprietà e percorso file.
+- **Export SVG** — Nuovo pulsante "↓ SVG" nel toolbar per esportare il diagramma corrente come file `.svg` tramite `paper.toSVG()`.
+- **Zoom proporzionale da trackpad** — Lo scroll wheel usa ora `deltaY` proporzionale con fattore esponenziale e zoom centrato sul cursore, eliminando i salti scattosi su trackpad ad alta frequenza.
+- **Kebab menu opzioni vista** — Le opzioni di visualizzazione (Modifiers / Methods / Properties) sono ora disponibili anche tramite un menu `⋮` overflow per pannelli stretti dove le chip non hanno spazio.
+- **Palette dark mode migliorata** — I colori delle palette `dark` sono stati rivisitati con header e body distinti, migliore contrasto e colori di separatore coerenti con il tema.
+
 ## [0.0.1] - 2026-10-16
 
 Prima release pubblica.

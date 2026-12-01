@@ -34,14 +34,20 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // Provider e TreeView per cartelle virtuali.
   const foldersProvider = new VirtualFoldersProvider(root);
-  const foldersTreeView = vscode.window.createTreeView('sfdcVirtualApexFolders', {
+  const foldersTreeView = vscode.window.createTreeView(VirtualFoldersProvider.VIEW_ID, {
     treeDataProvider: foldersProvider,
     dragAndDropController: foldersProvider,
+    // La selezione multipla è necessaria per trascinare più classi insieme:
+    // handleDrag riceve così l'array completo degli item selezionati.
+    canSelectMany: true,
   });
 
   // Provider per VIRTUAL UML (sidebar WebviewView).
   const umlPanel = new UmlPanel(context.extensionUri);
   const umlView = vscode.window.registerWebviewViewProvider(UmlPanel.viewType, umlPanel);
+  // Registra il theme listener nel ciclo di vita dell'estensione
+  const themeListener = vscode.window.onDidChangeActiveColorTheme(() => UmlPanel.broadcastTheme());
+  context.subscriptions.push(themeListener);
 
   // Provider e TreeView per i TAG virtuali.
   const tagsProvider = new TagViewProvider(root);
@@ -155,25 +161,25 @@ export async function activate(context: vscode.ExtensionContext) {
       new vscode.RelativePattern(root, 'force-app/main/default/classes/**/*.cls')
     );
 
-    apexWatcher.onDidCreate(() => { foldersProvider.refresh(); tagsProvider.refresh(); });
-    apexWatcher.onDidChange(() => { foldersProvider.refresh(); tagsProvider.refresh(); });
-    apexWatcher.onDidDelete(() => { foldersProvider.refresh(); tagsProvider.refresh(); });
+    apexWatcher.onDidCreate(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
+    apexWatcher.onDidChange(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
+    apexWatcher.onDidDelete(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
 
     const lwcWatcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(root, 'force-app/main/default/lwc/**/*.*')
     );
 
-    lwcWatcher.onDidCreate(() => { foldersProvider.refresh(); tagsProvider.refresh(); });
-    lwcWatcher.onDidChange(() => { foldersProvider.refresh(); tagsProvider.refresh(); });
-    lwcWatcher.onDidDelete(() => { foldersProvider.refresh(); tagsProvider.refresh(); });
+    lwcWatcher.onDidCreate(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
+    lwcWatcher.onDidChange(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
+    lwcWatcher.onDidDelete(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
 
     const triggerWatcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(root, 'force-app/main/default/triggers/**/*.trigger')
     );
 
-    triggerWatcher.onDidCreate(() => { foldersProvider.refresh(); tagsProvider.refresh(); });
-    triggerWatcher.onDidChange(() => { foldersProvider.refresh(); tagsProvider.refresh(); });
-    triggerWatcher.onDidDelete(() => { foldersProvider.refresh(); tagsProvider.refresh(); });
+    triggerWatcher.onDidCreate(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
+    triggerWatcher.onDidChange(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
+    triggerWatcher.onDidDelete(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
 
     context.subscriptions.push(apexWatcher, lwcWatcher, triggerWatcher);
   }

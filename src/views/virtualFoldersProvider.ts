@@ -6,6 +6,37 @@ import { applyOrUpdatePathAnnotationOnFile } from '../services/pathAnnotation';
 
 export type FolderFilter = 'ALL' | 'APEX' | 'LWC' | 'TRIGGER';
 
+/** File sorgente che possono essere spostati tra cartelle virtuali. */
+function isDraggableSourceFile(filePath: string): boolean {
+  return filePath.endsWith('.cls') || filePath.endsWith('.trigger');
+}
+
+/**
+ * Converte il contenuto di un DataTransferItem in una lista di path.
+ * Il payload atteso è un array JSON (`["/path/A.cls"]`); qualsiasi altra
+ * forma (per esempio il JSON interno di VS Code `{ id, itemHandles }`)
+ * viene ignorata invece di far fallire il drop.
+ */
+async function parseDroppedPaths(item: vscode.DataTransferItem): Promise<string[]> {
+  try {
+    const raw = await item.asString();
+    if (!raw) {
+      return [];
+    }
+
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+
+    return parsed.filter(
+      (value): value is string => typeof value === 'string' && isDraggableSourceFile(value)
+    );
+  } catch {
+    return [];
+  }
+}
+
 export function normalizeFolderFilter(value: unknown): FolderFilter {
   const normalized = String(value ?? 'ALL').trim().toUpperCase();
 
@@ -32,10 +63,23 @@ export class VirtualFoldersProvider implements
   vscode.TreeDragAndDropController<VirtualFolderItem>,
   vscode.Disposable {
 
+  /** Id della tree view: deve combaciare con `contributes.views` e con `createTreeView(...)`. */
+  static readonly VIEW_ID = 'sfdcVirtualApexFolders';
+
+  /**
+   * MIME interno che VS Code usa per il drag & drop tra item dello stesso albero.
+   * Il formato richiesto è `application/vnd.code.tree.<viewId minuscolo>`: è il
+   * tipo sotto il quale VS Code consegna il drop a una tree view, anche quando
+   * sorgente e destinazione sono la stessa vista. Va dichiarato in dropMimeTypes,
+   * altrimenti il drop interno viene rifiutato.
+   */
+  static readonly TREE_MIME_TYPE = 'application/vnd.code.tree.sfdcvirtualapexfolders';
+
+  /** MIME proprietario: trasporta il payload JSON con i path dei file trascinati. */
   static readonly MIME_TYPE = 'application/vnd.sfdcVirtualFolders.apexClass';
 
-  readonly dragMimeTypes = [VirtualFoldersProvider.MIME_TYPE];
-  readonly dropMimeTypes = [VirtualFoldersProvider.MIME_TYPE];
+  readonly dragMimeTypes = [VirtualFoldersProvider.TREE_MIME_TYPE, VirtualFoldersProvider.MIME_TYPE];
+  readonly dropMimeTypes = [VirtualFoldersProvider.TREE_MIME_TYPE, VirtualFoldersProvider.MIME_TYPE];
 
   private _onDidChangeTreeData = new vscode.EventEmitter<VirtualFolderItem | undefined | void>();
   readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
@@ -112,7 +156,7 @@ export class VirtualFoldersProvider implements
     _token: vscode.CancellationToken
   ): Promise<void> {
     const files = source
-      .filter(item => item.kind === 'file' && item.filePath && (item.filePath.endsWith('.cls') || item.filePath.endsWith('.trigger')))
+      .filter(item => item.kind === 'file' && item.filePath && isDraggableSourceFile(item.filePath))
       .map(item => item.filePath as string);
 
     if (!files.length) {
@@ -131,32 +175,70 @@ export class VirtualFoldersProvider implements
     dataTransfer: vscode.DataTransfer,
     _token: vscode.CancellationToken
   ): Promise<void> {
-    const item = dataTransfer.get(VirtualFoldersProvider.MIME_TYPE);
-    if (!item) {
+    const filePaths = await this.readDroppedFilePaths(dataTransfer);
+    if (!filePaths.length) {
       return;
     }
 
-    const payload = await item.asString();
-    const filePaths: string[] = JSON.parse(payload);
-
-    let targetSegments: string[] = [];
-    if (target && target.kind === 'folder' && target.folderSegments) {
-      targetSegments = target.folderSegments;
-    } else if (target && target.kind === 'file') {
+    if (target && target.kind === 'file') {
       vscode.window.showInformationMessage('Drop is only supported on virtual folders or root.');
       return;
     }
 
+    // Cartella segnaposto della vista vuota: nessun segmento, nessuna destinazione.
+    if (target && target.kind === 'folder' && !target.folderSegments) {
+      return;
+    }
+
+    const targetSegments: string[] = target?.folderSegments ?? [];
+
     for (const filePath of filePaths) {
-      const newPath = targetSegments.length ? `${targetSegments.join('.')}` : '';
+      // Se targetSegments è vuoto si sta droppando alla root:
+      // passiamo una stringa vuota che applyOrUpdatePathAnnotationOnFile
+      // interpreterà come "rimuovi @path" (invece di scrivere "@path ").
+      const newPath = targetSegments.length ? targetSegments.join('.') : '';
       await applyOrUpdatePathAnnotationOnFile(filePath, newPath);
     }
 
     this.refresh();
   }
 
+  /**
+   * Estrae i path dei file trascinati dal DataTransfer.
+   *
+   * Ordine di lettura:
+   * 1. MIME proprietario (JSON scritto da handleDrag): è il payload più ricco.
+   * 2. MIME interno dell'albero: VS Code espone lì gli item trascinati
+   *    (`DataTransferItem.value`), ed è il tipo che consegna sempre per un drop
+   *    dentro la stessa vista.
+   */
+  private async readDroppedFilePaths(dataTransfer: vscode.DataTransfer): Promise<string[]> {
+    const ownItem = dataTransfer.get(VirtualFoldersProvider.MIME_TYPE);
+    if (ownItem) {
+      const fromPayload = await parseDroppedPaths(ownItem);
+      if (fromPayload.length) {
+        return fromPayload;
+      }
+    }
+
+    const treeItem = dataTransfer.get(VirtualFoldersProvider.TREE_MIME_TYPE);
+    if (!treeItem) {
+      return [];
+    }
+
+    const value: unknown = treeItem.value;
+    if (Array.isArray(value)) {
+      return value
+        .filter((item): item is VirtualFolderItem => item instanceof VirtualFolderItem)
+        .filter(item => item.kind === 'file' && !!item.filePath && isDraggableSourceFile(item.filePath))
+        .map(item => item.filePath as string);
+    }
+
+    return parseDroppedPaths(treeItem);
+  }
+
   dispose(): void {
-    // nothing for now
+    this._onDidChangeTreeData.dispose();
   }
 
   private buildTree(): VirtualFolderItem[] {

@@ -10,7 +10,6 @@ let _panelLayout: UmlLayoutState = buildEmptyLayout();
 let _panelExtUri: vscode.Uri | undefined;
 let _panelFullGraph: { nodes: UmlNodeData[]; relationships: UmlRelationship[] } | undefined;
 let _sidebarView: vscode.WebviewView | undefined;
-let _themeListenerRegistered = false;
 
 function getRoot(): string | undefined {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -19,22 +18,6 @@ function getRoot(): string | undefined {
 function getThemeKind(): 'dark' | 'light' {
   const kind = vscode.window.activeColorTheme.kind;
   return kind === vscode.ColorThemeKind.Dark || kind === vscode.ColorThemeKind.HighContrast ? 'dark' : 'light';
-}
-
-function broadcastTheme(): void {
-  const theme = getThemeKind();
-  if (_panelInstance) {
-    _panelInstance.webview.postMessage({ type: 'theme', theme });
-  }
-  if (_sidebarView) {
-    _sidebarView.webview.postMessage({ type: 'theme', theme });
-  }
-}
-
-function ensureThemeListener(): void {
-  if (_themeListenerRegistered) {return;}
-  _themeListenerRegistered = true;
-  vscode.window.onDidChangeActiveColorTheme(broadcastTheme);
 }
 
 export class UmlPanel implements vscode.WebviewViewProvider {
@@ -47,6 +30,17 @@ export class UmlPanel implements vscode.WebviewViewProvider {
     this._extensionUri = extensionUri;
   }
 
+  /** Esposto per essere chiamato da extension.ts tramite il listener registrato in subscriptions */
+  static broadcastTheme(): void {
+    const theme = getThemeKind();
+    if (_panelInstance) {
+      _panelInstance.webview.postMessage({ type: 'theme', theme });
+    }
+    if (_sidebarView) {
+      _sidebarView.webview.postMessage({ type: 'theme', theme });
+    }
+  }
+
   resolveWebviewView(
     webviewView: vscode.WebviewView,
     _context: vscode.WebviewViewResolveContext,
@@ -55,7 +49,6 @@ export class UmlPanel implements vscode.WebviewViewProvider {
     console.log('[VIRTUAL UML] resolveWebviewView called');
     this._view = webviewView;
     _sidebarView = webviewView;
-    ensureThemeListener();
     webviewView.onDidDispose(() => {
       if (_sidebarView === webviewView) { _sidebarView = undefined; }
     });
@@ -133,7 +126,7 @@ button:active{transform:translateY(1px)}
 <div class="legend-item"><span class="legend-color" style="background:#fdf2d7;border-color:#f59e0b"></span> Trigger</div>
 <div class="legend-item"><span class="legend-color" style="background:#dbf3e4;border-color:#22c55e"></span> LWC</div>
 </div>
-<script nonce="${Math.random().toString(36).substring(2)}">
+<script>
 const vscode=acquireVsCodeApi();
 window.addEventListener('message', function(e){
   if (e.data && e.data.type === 'theme') {
@@ -148,7 +141,6 @@ window.addEventListener('message', function(e){
 
   static openOrFocus(extensionUri: vscode.Uri): void {
     _panelExtUri = extensionUri;
-    ensureThemeListener();
     if (_panelInstance) {
       _panelInstance.reveal(undefined, true);
       UmlPanel._loadPanelData();

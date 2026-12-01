@@ -14,8 +14,9 @@ export class TagViewProvider implements vscode.TreeDataProvider<TagTreeItem>, vs
     this.refresh();
   }
 
-  dispose(): void {}
-
+  dispose(): void {
+    this._onDidChangeTreeData.dispose();
+  }
   setFilter(filter: string) {
     this.filterText = filter;
     this.refresh();
@@ -119,7 +120,10 @@ export class TagViewProvider implements vscode.TreeDataProvider<TagTreeItem>, vs
         .map(s => s.trim().toLowerCase())
         .filter(s => s.length > 0);
       if (tokens.length > 0) {
-        activeTags = activeTags.filter(tagKey => tokens.includes(tagKey));
+        // Filtro substring: un tag è incluso se contiene almeno uno dei token
+        activeTags = activeTags.filter(tagKey =>
+          tokens.some(token => tagKey.includes(token))
+        );
       }
     }
 
