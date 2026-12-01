@@ -4,6 +4,13 @@ All notable changes to the "sfdc-atlas" extension will be documented in this fil
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.1.2] - 2026-12-01
+
+### Fixed
+
+- **Drag & drop dei componenti LWC** — Il controller accettava solo file `.cls` e `.trigger`, quindi trascinare un componente LWC (o uno dei suoi file) non produceva alcun payload e il drop era un no-op. Ora un componente è trascinabile sia come cartella sia da qualsiasi suo file: l'annotazione `@path` viene riscritta nel controller del componente (`<nome>.js` / `<nome>.ts`), che è il file da cui la vista la legge.
+- **Deduplica dei file per componente** — Trascinando più file dello stesso componente (controller + template + css) l'annotazione veniva scritta più volte; ora i file vengono ricondotti al controller e deduplicati prima del drop.
+
 ## [0.1.1] - 2026-12-01
 
 ### Fixed

@@ -119,6 +119,52 @@ export function findLwcComponents(workspaceRoot: string | undefined): LwcCompone
   return components;
 }
 
+/**
+ * Restituisce il controller (`<nome>.js` / `<nome>.ts`) di una cartella componente LWC.
+ * Le annotazioni `@path` / `@tag` di un componente vivono lì, non nei file di supporto
+ * (template, css, meta).
+ */
+export function findLwcControllerPath(componentFolderPath: string): string | null {
+  const folder = path.normalize(componentFolderPath);
+  const componentName = path.basename(folder);
+
+  for (const extension of ['.js', '.ts']) {
+    const candidate = path.join(folder, `${componentName}${extension}`);
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Dato un file dell'albero virtuale, restituisce il file che contiene l'annotazione `@path`:
+ * - `.cls` e `.trigger` la contengono direttamente;
+ * - qualsiasi file di un componente LWC viene ricondotto al controller del componente.
+ *
+ * Restituisce `null` per i percorsi non annotabili (fuori da un componente LWC, oppure
+ * componente senza controller).
+ */
+export function findAnnotationTargetFile(filePath: string): string | null {
+  const normalized = path.normalize(filePath);
+
+  if (normalized.endsWith('.cls') || normalized.endsWith('.trigger')) {
+    return normalized;
+  }
+
+  const segments = normalized.split(path.sep);
+  const lwcIndex = segments.lastIndexOf('lwc');
+
+  // Servono almeno lwc/<componente>/<file>: il componente da solo non identifica un file.
+  if (lwcIndex < 0 || segments.length < lwcIndex + 3) {
+    return null;
+  }
+
+  const componentFolder = segments.slice(0, lwcIndex + 2).join(path.sep);
+  return findLwcControllerPath(componentFolder);
+}
+
 export function extractPathAnnotationFromText(text: string): string | null {
   const regex = /@path\s+([A-Za-z0-9_.]+)/;
   const match = text.match(regex);

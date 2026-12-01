@@ -1,14 +1,61 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { VirtualFolderItem, VirtualResourceType } from '../models/treeItems';
-import { findApexClasses, readApexClassInfo, findLwcComponents, findApexTriggers } from '../services/apexMetadata';
+import {
+  findApexClasses,
+  readApexClassInfo,
+  findLwcComponents,
+  findApexTriggers,
+  findAnnotationTargetFile,
+  findLwcControllerPath
+} from '../services/apexMetadata';
 import { applyOrUpdatePathAnnotationOnFile } from '../services/pathAnnotation';
 
 export type FolderFilter = 'ALL' | 'APEX' | 'LWC' | 'TRIGGER';
 
-/** File sorgente che possono essere spostati tra cartelle virtuali. */
-function isDraggableSourceFile(filePath: string): boolean {
-  return filePath.endsWith('.cls') || filePath.endsWith('.trigger');
+/**
+ * Converte i path trascinati nei file che portano l'annotazione `@path`.
+ *
+ * Classi e trigger la contengono direttamente; per un componente LWC (controller,
+ * template, css, meta) l'annotazione vive nel controller, quindi tutti i file del
+ * componente collassano sullo stesso file. I duplicati vengono rimossi: senza
+ * deduplica un componente multi-file verrebbe riscritto una volta per ogni file.
+ */
+function collectAnnotationTargets(filePaths: readonly string[]): string[] {
+  const targets = filePaths
+    .map(filePath => findAnnotationTargetFile(filePath))
+    .filter((target): target is string => target !== null);
+
+  return [...new Set(targets)];
+}
+
+/** Controller dei componenti LWC trascinati come cartella. */
+function collectComponentTargets(componentFolders: readonly string[]): string[] {
+  const targets = componentFolders
+    .map(componentFolder => findLwcControllerPath(componentFolder))
+    .filter((target): target is string => target !== null);
+
+  return [...new Set(targets)];
+}
+
+/**
+ * File annotabili contenuti negli item trascinati: singoli file (classi, trigger,
+ * file di un componente LWC) e nodi radice di un componente LWC.
+ */
+function annotationTargetsFromItems(items: readonly VirtualFolderItem[]): string[] {
+  const fromFiles = collectAnnotationTargets(
+    items
+      .filter(item => item.kind === 'file' && !!item.filePath)
+      .map(item => item.filePath as string)
+  );
+
+  const fromComponents = collectComponentTargets(
+    items
+      .filter(item => item.kind === 'folder' && !!item.lwcComponentFolder)
+      .map(item => item.lwcComponentFolder as string)
+  );
+
+  return [...new Set([...fromFiles, ...fromComponents])];
 }
 
 /**
@@ -29,9 +76,7 @@ async function parseDroppedPaths(item: vscode.DataTransferItem): Promise<string[
       return [];
     }
 
-    return parsed.filter(
-      (value): value is string => typeof value === 'string' && isDraggableSourceFile(value)
-    );
+    return parsed.filter((value): value is string => typeof value === 'string' && value.length > 0);
   } catch {
     return [];
   }
@@ -155,15 +200,15 @@ export class VirtualFoldersProvider implements
     dataTransfer: vscode.DataTransfer,
     _token: vscode.CancellationToken
   ): Promise<void> {
-    const files = source
-      .filter(item => item.kind === 'file' && item.filePath && isDraggableSourceFile(item.filePath))
-      .map(item => item.filePath as string);
+    // Il payload contiene già i file da annotare (per gli LWC il controller),
+    // non i file selezionati: così handleDrop non deve conoscere il layout SFDX.
+    const targets = annotationTargetsFromItems(source);
 
-    if (!files.length) {
+    if (!targets.length) {
       return;
     }
 
-    const payload = JSON.stringify(files);
+    const payload = JSON.stringify(targets);
     dataTransfer.set(
       VirtualFoldersProvider.MIME_TYPE,
       new vscode.DataTransferItem(payload)
@@ -215,7 +260,7 @@ export class VirtualFoldersProvider implements
   private async readDroppedFilePaths(dataTransfer: vscode.DataTransfer): Promise<string[]> {
     const ownItem = dataTransfer.get(VirtualFoldersProvider.MIME_TYPE);
     if (ownItem) {
-      const fromPayload = await parseDroppedPaths(ownItem);
+      const fromPayload = collectAnnotationTargets(await parseDroppedPaths(ownItem));
       if (fromPayload.length) {
         return fromPayload;
       }
@@ -228,13 +273,16 @@ export class VirtualFoldersProvider implements
 
     const value: unknown = treeItem.value;
     if (Array.isArray(value)) {
-      return value
-        .filter((item): item is VirtualFolderItem => item instanceof VirtualFolderItem)
-        .filter(item => item.kind === 'file' && !!item.filePath && isDraggableSourceFile(item.filePath))
-        .map(item => item.filePath as string);
+      const droppedItems = value.filter(
+        (item): item is VirtualFolderItem => item instanceof VirtualFolderItem
+      );
+      const fromItems = annotationTargetsFromItems(droppedItems);
+      if (fromItems.length) {
+        return fromItems;
+      }
     }
 
-    return parseDroppedPaths(treeItem);
+    return collectAnnotationTargets(await parseDroppedPaths(treeItem));
   }
 
   dispose(): void {
@@ -266,6 +314,8 @@ export class VirtualFoldersProvider implements
       children: Map<string, Node>;
       files: FileEntry[];
       isLwcRoot?: boolean;
+      /** Cartella fisica del componente, presente sui nodi LWC. */
+      componentFolder?: string;
     };
 
     const createNode = (): Node => ({
@@ -331,6 +381,7 @@ export class VirtualFoldersProvider implements
 
       const compNode = getOrCreateChild(current, comp.name);
       compNode.isLwcRoot = true;
+      compNode.componentFolder = comp.folderPath;
 
       const allFiles = [comp.controllerPath, ...comp.otherFiles];
       for (const filePath of allFiles) {
@@ -365,6 +416,7 @@ export class VirtualFoldersProvider implements
           collapsibleState: vscode.TreeItemCollapsibleState.Collapsed,
           folderSegments: segments,
           isLwcFolderRoot: !!childNode.isLwcRoot,
+          lwcComponentFolder: childNode.componentFolder,
           isLwcSubfolder: false,
           parent,
           id: `folder:${segments.join('/')}`

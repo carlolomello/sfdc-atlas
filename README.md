@@ -26,7 +26,7 @@ public with sharing class AccountController {
 }
 ```
 
-- **Drag & drop**: trascina le classi tra le cartelle virtuali per riorganizzarle — l'annotazione `@path` viene aggiornata automaticamente
+- **Drag & drop**: trascina classi, trigger e componenti LWC tra le cartelle virtuali per riorganizzarli — l'annotazione `@path` viene aggiornata automaticamente (per gli LWC nel controller del componente, anche trascinando la cartella del componente)
 - **Filtro per tipo**: mostra solo APEX, TRIGGER o LWC
 - **Auto-reveal**: l'editor evidenzia automaticamente la classe attiva nell'albero
 - **Annotazione rapida**: comando `Set Virtual Path for Current Apex Class` (`⌘+⌥+V`) per impostare o modificare il path
@@ -83,7 +83,8 @@ Scarica l'ultima versione:
 
 | Versione | Download | Data |
 |---|---|---|
-| **0.1.1** | [sfdc-atlas-0.1.1.vsix](https://github.com/carlolomello/sfdc-atlas/raw/main/releases/sfdc-atlas-0.1.1.vsix) | 2026-12-01 |
+| **0.1.2** | [sfdc-atlas-0.1.2.vsix](https://github.com/carlolomello/sfdc-atlas/raw/main/releases/sfdc-atlas-0.1.2.vsix) | 2026-12-01 |
+| 0.1.1 | [sfdc-atlas-0.1.1.vsix](https://github.com/carlolomello/sfdc-atlas/raw/main/releases/sfdc-atlas-0.1.1.vsix) | 2026-12-01 |
 | **0.1.0** | [sfdc-atlas-0.1.0.vsix](https://github.com/carlolomello/sfdc-atlas/raw/main/releases/sfdc-atlas-0.1.0.vsix) | 2026-10-31 |
 | 0.0.1 | [sfdc-atlas-0.0.1.vsix](https://github.com/carlolomello/sfdc-atlas/raw/main/releases/sfdc-atlas-0.0.1.vsix) | 2026-10-16 |
 

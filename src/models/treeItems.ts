@@ -20,6 +20,8 @@ export class VirtualFolderItem extends vscode.TreeItem {
   readonly folderSegments?: string[];
   readonly filePath?: string;
   readonly sourceType?: VirtualResourceType;
+  /** Cartella fisica del componente LWC, presente solo sui nodi radice di un componente. */
+  readonly lwcComponentFolder?: string;
 
   constructor(options: {
     label: string;
@@ -28,6 +30,7 @@ export class VirtualFolderItem extends vscode.TreeItem {
     folderSegments?: string[];
     filePath?: string;
     sourceType?: VirtualResourceType;
+    lwcComponentFolder?: string;
     parent?: VirtualFolderItem;
     id?: string;
     isLwcFolderRoot?: boolean;
@@ -38,6 +41,7 @@ export class VirtualFolderItem extends vscode.TreeItem {
     this.folderSegments = options.folderSegments;
     this.filePath = options.filePath;
     this.sourceType = options.sourceType;
+    this.lwcComponentFolder = options.lwcComponentFolder;
     this.parent = options.parent;
 
     if (options.kind === 'file' && options.filePath) {
