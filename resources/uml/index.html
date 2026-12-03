@@ -545,8 +545,22 @@ function injectDiagramStyles() {
   document.head.appendChild(s);
 }
 
+/* Registra la forma dei nodi con un type stringa: la classe base dia.Element non
+   ne ha uno e JointJS rifiuta la cella ("dia.Graph: cell type must be a string"),
+   lasciando il diagramma vuoto. */
+function registerNodeShape() {
+  if (joint.shapes.sfdc && joint.shapes.sfdc.Node) return;
+  joint.shapes.sfdc = joint.shapes.sfdc || {};
+  joint.shapes.sfdc.Node = joint.dia.Element.define('sfdc.Node', {
+    size: { width: 220, height: 100 },
+    markup: [],
+    attrs: {},
+  });
+}
+
 function setupPaper() {
   jointReady = true;
+  registerNodeShape();
   injectDiagramStyles();
   var canvasEl = document.getElementById('canvas');
   graph = new joint.dia.Graph({}, { cellNamespace: joint.shapes });
@@ -1068,7 +1082,7 @@ function renderDiagram(nodes, relationships, useModifiers, useMethods, useProper
     var posX = savedPos ? savedPos.x : 100 + Math.random() * 200;
     var posY = savedPos ? savedPos.y : 100 + Math.random() * 200;
 
-    var el = new joint.dia.Element({
+    var el = new joint.shapes.sfdc.Node({
       position: { x: posX, y: posY },
       size: { width: nodeW, height: nodeH },
       markup: markup,
@@ -1080,8 +1094,12 @@ function renderDiagram(nodes, relationships, useModifiers, useMethods, useProper
       nodePropCount: (node.properties || []).length,
     });
 
-    graph.addCell(el);
-    nodeElements[node.id] = el;
+    try {
+      graph.addCell(el);
+      nodeElements[node.id] = el;
+    } catch (e) {
+      console.error('[UML] addCell error for', node.id, e);
+    }
   }
 
   // Create links

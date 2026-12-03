@@ -4,6 +4,13 @@ All notable changes to the "sfdc-atlas" extension will be documented in this fil
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.1.3] - 2026-12-03
+
+### Fixed
+
+- **Virtual UML vuoto** — Il diagramma non mostrava più alcun nodo: dalla ristrutturazione grafica (0.1.1) le celle vengono create con la classe base `joint.dia.Element`, che non ha un `type` stringa, quindi JointJS le rifiuta con `dia.Graph: cell type must be a string` e il canvas resta vuoto mentre la toolbar e la lista risorse funzionano. Ora i nodi usano una forma registrata (`sfdc.Node`) con `type` valido.
+- **Errore su un singolo nodo** — Un `graph.addCell` fallito interrompeva il ciclo e bloccava anche i nodi successivi: ora l'errore viene loggato per il singolo nodo e il rendering prosegue.
+
 ## [0.1.2] - 2026-12-01
 
 ### Fixed
