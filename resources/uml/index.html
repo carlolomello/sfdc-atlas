@@ -113,6 +113,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sa
 #emptyState .es-icon { font-size: 40px; margin-bottom: 12px; opacity: 0.35; }
 #emptyState p { font-size: 13px; opacity: 0.6; }
 
+/* ---- Empty resource list (filtro attivo) ---- */
+#listEmpty { display: none; font-size: 11px; color: var(--app-muted); padding: 10px 4px; line-height: 1.5; }
+#listEmpty.visible { display: block; }
+
 /* ---- Theme refinements ---- */
 html[data-theme='dark'] { --app-border: rgba(255,255,255,0.12); --accent-ring: rgba(79,140,255,0.35); }
 html[data-theme='light'] { --app-border: rgba(0,0,0,0.13); --accent-ring: rgba(0,120,212,0.25); }
@@ -213,6 +217,7 @@ html[data-theme='light'] #tagChip { background: #dbeafe; color: #1e3a8a; }
 
     <!-- Resource list -->
     <div id="resourceList"></div>
+    <div id="listEmpty">No resources match the current filter</div>
   </div>
 
   <!-- Canvas -->
@@ -724,6 +729,11 @@ function setupPaper() {
     pendingRender = null;
   }
 
+  // Ripristina lo zoom salvato: prima ogni apertura ripartiva da 100%.
+  if (currentZoom !== 1) {
+    applyZoom();
+  }
+
   new ResizeObserver(resizePaper).observe(document.getElementById('canvasWrap'));
   window.addEventListener('resize', resizePaper);
   initZoomWheel();
@@ -1221,18 +1231,36 @@ function renderResourceList(items) {
   var triggers = items.filter(function(i) { return i.sourceType === 'TRIGGER'; });
   var lwc = items.filter(function(i) { return i.sourceType === 'LWC'; });
 
+  /**
+   * Id delle righe visibili in una sezione: "Select All" e "Clear All"
+   * devono rispettare la ricerca e il tag attivo.
+   */
+  function visibleSectionIds(block) {
+    var rows = block.querySelectorAll('.item-row');
+    var ids = [];
+    for (var i = 0; i < rows.length; i++) {
+      if (rows[i].style.display !== 'none' && rows[i].dataset.filePath) {
+        ids.push(rows[i].dataset.filePath);
+      }
+    }
+    return ids;
+  }
+
   function addSection(title, sectionItems, badgeClass) {
+    var block = document.createElement('div');
+    block.className = 'section-block';
     var label = document.createElement('div');
     label.className = 'section-label';
     label.textContent = title + ' (' + sectionItems.length + ')';
-    list.appendChild(label);
+    block.appendChild(label);
 
     var actions = document.createElement('div');
     actions.className = 'section-actions';
     var selAll = document.createElement('button');
     selAll.textContent = 'Select All';
+    selAll.title = 'Select the visible items of this section';
     selAll.onclick = function() {
-      var ids = sectionItems.map(function(i) { return i.id; });
+      var ids = visibleSectionIds(block);
       ids.forEach(function(id) { selectedFiles.add(id); });
       refreshCheckboxes();
       applyRowFilter();
@@ -1240,8 +1268,9 @@ function renderResourceList(items) {
     };
     var clrAll = document.createElement('button');
     clrAll.textContent = 'Clear All';
+    clrAll.title = 'Clear the visible items of this section';
     clrAll.onclick = function() {
-      var ids = sectionItems.map(function(i) { return i.id; });
+      var ids = visibleSectionIds(block);
       ids.forEach(function(id) { selectedFiles.delete(id); });
       refreshCheckboxes();
       applyRowFilter();
@@ -1249,7 +1278,7 @@ function renderResourceList(items) {
     };
     actions.appendChild(selAll);
     actions.appendChild(clrAll);
-    list.appendChild(actions);
+    block.appendChild(actions);
 
     for (var si = 0; si < sectionItems.length; si++) {
       (function(item) {
@@ -1276,9 +1305,11 @@ function renderResourceList(items) {
         row.appendChild(cb);
         row.appendChild(labelSpan);
         row.appendChild(badge);
-        list.appendChild(row);
+        block.appendChild(row);
       })(sectionItems[si]);
     }
+
+    list.appendChild(block);
   }
 
   addSection('Apex Classes', apex, 'badge-APEX');
@@ -1298,8 +1329,9 @@ function refreshCheckboxes() {
 }
 
 function applyRowFilter() {
-  var q = document.getElementById('search').value.toLowerCase();
+  var q = document.getElementById('search').value.toLowerCase().trim();
   var rows = document.querySelectorAll('.item-row');
+  var visibleRows = 0;
   for (var i = 0; i < rows.length; i++) {
     var row = rows[i];
     var lbl = row.querySelector('.label');
@@ -1311,8 +1343,25 @@ function applyRowFilter() {
       var inTag = tagMap[activeTag] && tagMap[activeTag].indexOf(id) >= 0;
       tagOk = inTag && selectedFiles.has(id);
     }
-    row.style.display = (textOk && tagOk) ? '' : 'none';
+    var show = textOk && tagOk;
+    row.style.display = show ? '' : 'none';
+    if (show) { visibleRows++; }
   }
+
+  // Nasconde le sezioni rimaste senza righe e mostra un messaggio quando il
+  // filtro esclude tutto (prima la lista sembrava vuota senza spiegazione).
+  var blocks = document.querySelectorAll('.section-block');
+  for (var b = 0; b < blocks.length; b++) {
+    var anyVisible = false;
+    var blockRows = blocks[b].querySelectorAll('.item-row');
+    for (var r = 0; r < blockRows.length; r++) {
+      if (blockRows[r].style.display !== 'none') { anyVisible = true; break; }
+    }
+    blocks[b].style.display = anyVisible ? '' : 'none';
+  }
+
+  var empty = document.getElementById('listEmpty');
+  if (empty) { empty.classList.toggle('visible', visibleRows === 0 && rows.length > 0); }
 }
 
 /* --- Event handlers --- */
@@ -1404,6 +1453,17 @@ function applyZoom(pivotX, pivotY) {
   paper.scale(currentZoom, currentZoom, cx, cy);
   document.getElementById('zoomLevel').textContent = Math.round(currentZoom * 100) + '%';
   updateMinimapViewport();
+  persistZoom();
+}
+
+/** Salva lo zoom (debounce) così la prossima apertura riparte dallo stesso livello. */
+var zoomPersistTimer = null;
+function persistZoom() {
+  if (zoomPersistTimer) { clearTimeout(zoomPersistTimer); }
+  zoomPersistTimer = setTimeout(function() {
+    zoomPersistTimer = null;
+    vscode.postMessage({ type: 'zoomChanged', zoom: currentZoom });
+  }, 250);
 }
 document.getElementById('btnZoomIn').onclick = function() {
   currentZoom = Math.min(currentZoom * 1.2, 5); applyZoom();
@@ -1418,6 +1478,7 @@ document.getElementById('btnZoomReset').onclick = function() {
   paper.translate(0, 0);
   document.getElementById('zoomLevel').textContent = '100%';
   updateMinimapViewport();
+  persistZoom();
 };
 
 // Smooth proportional scroll-wheel zoom
@@ -1455,6 +1516,13 @@ window.addEventListener('message', function(event) {
     document.getElementById('chkMethods').checked = showMethods;
     document.getElementById('chkProperties').checked = showProperties;
     syncViewOptsMenuToInline();
+    if (typeof msg.zoom === 'number' && isFinite(msg.zoom) && msg.zoom > 0) {
+      currentZoom = Math.max(0.1, Math.min(5, msg.zoom));
+      var zoomLabel = document.getElementById('zoomLevel');
+      if (zoomLabel) { zoomLabel.textContent = Math.round(currentZoom * 100) + '%'; }
+      // Se il paper è già pronto applica subito lo zoom salvato.
+      if (paper) { applyZoom(); }
+    }
     if (msg.nodes && msg.relationships && msg.nodes.length > 0) {
       if (!jointReady) {
         pendingRender = { nodes: msg.nodes, relationships: msg.relationships, layoutNodes: msg.layoutNodes };

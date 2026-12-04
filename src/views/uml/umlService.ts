@@ -36,12 +36,15 @@ function stripCommentsAndStrings(code: string): string {
         i++;
       }
       if (i < n) { result += '  '; i += 2; }
-    } else if (c === "'") {
+    } else if (c === "'" || c === '"' || c === '`') {
+      // Stringa o template literal: il contenuto è testo, non codice.
+      // I template literal venivano trattati come codice → falsi match.
+      const quote = c;
       result += ' '; i++;
       while (i < n) {
         if (code[i] === '\\') {
           result += '  '; i += 2;
-        } else if (code[i] === "'") {
+        } else if (code[i] === quote) {
           result += ' '; i++; break;
         } else {
           result += code[i] === '\n' ? '\n' : ' ';
@@ -102,6 +105,75 @@ function extractTypeNames(typeStr: string): string[] {
     return [];
   }
   return matches.filter(m => !SYSTEM_APEX_TYPES.has(m.toLowerCase()));
+}
+
+interface FileStamp {
+  mtimeMs: number;
+  size: number;
+}
+
+interface NodeCacheEntry extends FileStamp {
+  node: UmlNodeData;
+}
+
+const nodeCache = new Map<string, NodeCacheEntry>();
+const strippedBodyCache = new Map<string, FileStamp & { text: string }>();
+let fullGraphCache: { signature: string; result: { nodes: UmlNodeData[]; relationships: UmlRelationship[] } } | undefined;
+
+function fileStamp(filePath: string): FileStamp | undefined {
+  try {
+    const stat = fs.statSync(filePath);
+    return { mtimeMs: stat.mtimeMs, size: stat.size };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Nodo di un file con cache su `mtime`/dimensione: ogni refresh rileggeva in
+ * modo sincrono tutti i file del progetto (e `buildFullGraph` li rileggeva
+ * un'altra volta a ogni "Add Related").
+ */
+function readNode(filePath: string): UmlNodeData {
+  const stamp = fileStamp(filePath);
+  if (stamp) {
+    const cached = nodeCache.get(filePath);
+    if (cached && cached.mtimeMs === stamp.mtimeMs && cached.size === stamp.size) {
+      return cached.node;
+    }
+  }
+
+  const ext = path.extname(filePath);
+  const node = ext === '.cls' || ext === '.trigger'
+    ? extractFromSource(filePath, ext)
+    : extractLwcData(filePath);
+
+  if (stamp) {
+    nodeCache.set(filePath, { ...stamp, node });
+  }
+
+  return node;
+}
+
+/** Corpo senza commenti/stringhe, riletto solo se il file cambia. */
+function readStrippedBody(filePath: string): string | undefined {
+  const stamp = fileStamp(filePath);
+  if (!stamp) {
+    return undefined;
+  }
+
+  const cached = strippedBodyCache.get(filePath);
+  if (cached && cached.mtimeMs === stamp.mtimeMs && cached.size === stamp.size) {
+    return cached.text;
+  }
+
+  try {
+    const text = stripCommentsAndStrings(fs.readFileSync(filePath, 'utf8'));
+    strippedBodyCache.set(filePath, { ...stamp, text });
+    return text;
+  } catch {
+    return undefined;
+  }
 }
 
 function extractFromSource(filePath: string, ext: string): UmlNodeData {
@@ -358,7 +430,7 @@ export interface ScannedResources {
   lwcItems: Array<{ id: string; label: string; filePath: string }>;
 }
 
-export function buildTagMap(workspaceRoot: string | undefined): Record<string, string[]> {
+export function buildTagMap(workspaceRoots: readonly string[]): Record<string, string[]> {
   const map: Record<string, string[]> = {};
   const add = (filePath: string, tags: string[]) => {
     for (const tag of tags) {
@@ -369,22 +441,22 @@ export function buildTagMap(workspaceRoot: string | undefined): Record<string, s
       }
     }
   };
-  for (const file of findApexClasses(workspaceRoot)) {
+  for (const file of findApexClasses(workspaceRoots)) {
     add(file, readApexClassInfo(file).tags);
   }
-  for (const file of findApexTriggers(workspaceRoot)) {
+  for (const file of findApexTriggers(workspaceRoots)) {
     add(file, readApexClassInfo(file).tags);
   }
-  for (const comp of findLwcComponents(workspaceRoot)) {
+  for (const comp of findLwcComponents(workspaceRoots)) {
     add(comp.controllerPath, comp.tags);
   }
   return map;
 }
 
-export function scanResources(workspaceRoot: string | undefined): ScannedResources {
-  const apexFiles = findApexClasses(workspaceRoot);
-  const triggerFiles = findApexTriggers(workspaceRoot);
-  const lwcComponents = findLwcComponents(workspaceRoot);
+export function scanResources(workspaceRoots: readonly string[]): ScannedResources {
+  const apexFiles = findApexClasses(workspaceRoots);
+  const triggerFiles = findApexTriggers(workspaceRoots);
+  const lwcComponents = findLwcComponents(workspaceRoots);
 
   const apexItems = apexFiles.map(f => ({
     id: f,
@@ -419,16 +491,7 @@ export function buildNodesAndRelationships(
   const nodes: UmlNodeData[] = [];
 
   for (const filePath of selectedFiles) {
-    const ext = path.extname(filePath);
-    let node: UmlNodeData;
-
-    if (ext === '.cls' || ext === '.trigger') {
-      node = extractFromSource(filePath, ext);
-    } else {
-      node = extractLwcData(filePath);
-    }
-
-    nodes.push(node);
+    nodes.push(readNode(filePath));
   }
 
   const relationships = computeRelationships(nodes);
@@ -459,11 +522,33 @@ const KIND_PRIORITY: Record<RelationshipKind, number> = {
 };
 
 export function computeRelationships(nodes: UmlNodeData[]): UmlRelationship[] {
-  // Case-insensitive lookup map for all available nodes
-  const nodeByLabel = new Map<string, UmlNodeData>();
+  // Lookup case-insensitive: un nome può corrispondere a più entità (stessa
+  // classe in due cartelle di pacchetto, oppure classe Apex e LWC omonime).
+  const nodesByLabel = new Map<string, UmlNodeData[]>();
   for (const n of nodes) {
-    nodeByLabel.set(n.label.toLowerCase(), n);
+    const key = n.label.toLowerCase();
+    const list = nodesByLabel.get(key);
+    if (list) {
+      list.push(n);
+    } else {
+      nodesByLabel.set(key, [n]);
+    }
   }
+
+  /** Bersagli con quel nome, limitati ai tipi attesi dalla relazione. */
+  const resolveTargets = (label: string, kinds: UmlNodeData['kind'][]): UmlNodeData[] => {
+    const candidates = nodesByLabel.get(label.toLowerCase()) ?? [];
+    return candidates.filter(candidate => kinds.includes(candidate.kind));
+  };
+
+  /** Aggiunge la relazione per ogni entità con quel nome e tipo. */
+  const addRels = (source: UmlNodeData, label: string, kind: RelationshipKind, kinds: UmlNodeData['kind'][]) => {
+    for (const target of resolveTargets(label, kinds)) {
+      if (target.id !== source.id) {
+        addRel(source.id, target.id, kind);
+      }
+    }
+  };
 
   const relMap = new Map<string, UmlRelationship>();
 
@@ -481,87 +566,63 @@ export function computeRelationships(nodes: UmlNodeData[]): UmlRelationship[] {
   for (const node of nodes) {
     // 1. Inheritance (extends)
     if (node.extendsName) {
-      const target = nodeByLabel.get(node.extendsName.toLowerCase());
-      if (target && target.id !== node.id) {
-        addRel(node.id, target.id, target.isAbstract ? 'extends_abstract' : 'extends_concrete');
+      for (const target of resolveTargets(node.extendsName, ['class', 'interface'])) {
+        if (target.id !== node.id) {
+          addRel(node.id, target.id, target.isAbstract ? 'extends_abstract' : 'extends_concrete');
+        }
       }
     }
 
     // 2. Interface implementation (implements)
     if (node.implementsNames) {
       for (const iface of node.implementsNames) {
-        const target = nodeByLabel.get(iface.toLowerCase());
-        if (target && target.id !== node.id) {
-          addRel(node.id, target.id, 'implements');
-        }
+        addRels(node, iface, 'implements', ['interface', 'class']);
       }
     }
 
     // 3. Properties and Fields (dependency)
     for (const prop of node.properties) {
-      const types = extractTypeNames(prop.type);
-      for (const t of types) {
-        const target = nodeByLabel.get(t.toLowerCase());
-        if (target && target.id !== node.id) {
-          addRel(node.id, target.id, 'dependency');
-        }
+      for (const typeName of extractTypeNames(prop.type)) {
+        addRels(node, typeName, 'dependency', ['class', 'interface']);
       }
     }
 
     // 4. Methods: Return types and Parameter types (reference)
     for (const method of node.methods) {
-      const retTypes = extractTypeNames(method.returnType);
-      for (const t of retTypes) {
-        const target = nodeByLabel.get(t.toLowerCase());
-        if (target && target.id !== node.id) {
-          addRel(node.id, target.id, 'reference');
-        }
+      for (const typeName of extractTypeNames(method.returnType)) {
+        addRels(node, typeName, 'reference', ['class', 'interface']);
       }
 
       for (const param of method.parameters) {
-        const paramTypes = extractTypeNames(param);
-        for (const t of paramTypes) {
-          const target = nodeByLabel.get(t.toLowerCase());
-          if (target && target.id !== node.id) {
-            addRel(node.id, target.id, 'reference');
-          }
+        for (const typeName of extractTypeNames(param)) {
+          addRels(node, typeName, 'reference', ['class', 'interface']);
         }
       }
     }
 
     // 5. Body Analysis for Apex Classes and Triggers
     if (node.kind === 'class' || node.kind === 'trigger') {
-      try {
-        const rawText = fs.readFileSync(node.filePath, 'utf8');
-        const cleanText = stripCommentsAndStrings(rawText);
+      const cleanText = readStrippedBody(node.filePath);
 
+      if (cleanText) {
         // Instantiations: new ClassName(...) -> strong dependency
         const newRegex = /\bnew\s+([A-Za-z0-9_]+)\s*(?:<[^>]*>)?\s*\(/g;
         let m: RegExpExecArray | null;
         while ((m = newRegex.exec(cleanText)) !== null) {
-          const target = nodeByLabel.get(m[1].toLowerCase());
-          if (target && target.id !== node.id) {
-            addRel(node.id, target.id, 'dependency');
-          }
+          addRels(node, m[1], 'dependency', ['class', 'interface']);
         }
 
         // Static method calls: ClassName.method(...) -> strong dependency
         // Qualifier must be PascalCase (custom class), avoiding this.foo()/localVar.bar()
         const staticCallRegex = /\b([A-Z][A-Za-z0-9_]*)\.[A-Za-z0-9_]+\s*\(/g;
         while ((m = staticCallRegex.exec(cleanText)) !== null) {
-          const target = nodeByLabel.get(m[1].toLowerCase());
-          if (target && target.id !== node.id) {
-            addRel(node.id, target.id, 'dependency');
-          }
+          addRels(node, m[1], 'dependency', ['class', 'interface']);
         }
 
         // Static constant access: ClassName.CONSTANT -> reference
         const staticConstRegex = /\b([A-Z][A-Za-z0-9_]*)\.[A-Za-z0-9_]+\b(?!\s*\()/g;
         while ((m = staticConstRegex.exec(cleanText)) !== null) {
-          const target = nodeByLabel.get(m[1].toLowerCase());
-          if (target && target.id !== node.id) {
-            addRel(node.id, target.id, 'reference');
-          }
+          addRels(node, m[1], 'reference', ['class', 'interface']);
         }
 
         // Type casts or local variable declarations: (ClassName) or ClassName var = ...
@@ -570,34 +631,23 @@ export function computeRelationships(nodes: UmlNodeData[]): UmlRelationship[] {
         while ((m = typeCastOrVarRegex.exec(cleanText)) !== null) {
           const captured = m[1] || m[2] || m[3];
           if (captured) {
-            const target = nodeByLabel.get(captured.toLowerCase());
-            if (target && target.id !== node.id) {
-              addRel(node.id, target.id, 'reference');
-            }
+            addRels(node, captured, 'reference', ['class', 'interface']);
           }
         }
-      } catch {
-        // ignore file read error
       }
     }
 
     // 6. LWC -> Apex references via imports
     if (node.kind === 'lwc' && node.apexReferences) {
       for (const apexRef of node.apexReferences) {
-        const target = nodeByLabel.get(apexRef.toLowerCase());
-        if (target && target.id !== node.id) {
-          addRel(node.id, target.id, 'dependency');
-        }
+        addRels(node, apexRef, 'dependency', ['class', 'interface', 'trigger']);
       }
     }
 
     // 7. LWC -> LWC references via <c-...> template tags
     if (node.kind === 'lwc' && node.lwcReferences) {
       for (const lwcRef of node.lwcReferences) {
-        const target = nodeByLabel.get(lwcRef.toLowerCase());
-        if (target && target.id !== node.id && target.kind === 'lwc') {
-          addRel(node.id, target.id, 'reference');
-        }
+        addRels(node, lwcRef, 'reference', ['lwc']);
       }
     }
   }
@@ -618,23 +668,29 @@ export function computeRelationships(nodes: UmlNodeData[]): UmlRelationship[] {
 }
 
 export function buildFullGraph(resourcePaths: string[]): { nodes: UmlNodeData[]; relationships: UmlRelationship[] } {
+  const signature = [...resourcePaths]
+    .sort()
+    .map(filePath => {
+      const stamp = fileStamp(filePath);
+      return stamp ? `${filePath}:${stamp.mtimeMs}:${stamp.size}` : `${filePath}:missing`;
+    })
+    .join('|');
+
+  if (fullGraphCache && fullGraphCache.signature === signature) {
+    return fullGraphCache.result;
+  }
+
   const nodeMap = new Map<string, UmlNodeData>();
 
   for (const filePath of resourcePaths) {
-    const ext = path.extname(filePath);
-    let node: UmlNodeData;
-
-    if (ext === '.cls' || ext === '.trigger') {
-      node = extractFromSource(filePath, ext);
-    } else {
-      node = extractLwcData(filePath);
-    }
-
+    const node = readNode(filePath);
     nodeMap.set(node.id, node);
   }
 
   const allNodes = Array.from(nodeMap.values());
   const relationships = computeRelationships(allNodes);
 
-  return { nodes: allNodes, relationships };
+  const result = { nodes: allNodes, relationships };
+  fullGraphCache = { signature, result };
+  return result;
 }

@@ -39,8 +39,7 @@ Thumbs.db
 # --- AI / Agenti ---
 AGENTS.md
 
-# --- Test runtime ---
+# --- Test runtime (la configurazione .vscode-test.mjs è versionata) ---
 .vscode-test/
-.vscode-test.mjs
 
 # --- Altro ---

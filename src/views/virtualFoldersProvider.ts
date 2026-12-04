@@ -131,8 +131,10 @@ export class VirtualFoldersProvider implements
 
   private rootNodes: VirtualFolderItem[] = [];
   private filter: FolderFilter = 'ALL';
+  /** Vero se il progetto contiene almeno una risorsa, prima del filtro. */
+  private hasSupportedResources = false;
 
-  constructor(private workspaceRoot: string | undefined) {
+  constructor(private workspaceRoots: readonly string[]) {
     this.refresh();
   }
 
@@ -152,8 +154,33 @@ export class VirtualFoldersProvider implements
   }
 
   refresh(): void {
-    this.rootNodes = this.workspaceRoot ? this.buildTree() : [];
+    this.rootNodes = this.workspaceRoots.length > 0 ? this.buildTree() : [];
+
+    if (this.workspaceRoots.length > 0 && this.rootNodes.length === 0) {
+      this.rootNodes = [this.buildPlaceholder()];
+    }
+
     this._onDidChangeTreeData.fire(undefined);
+  }
+
+  /**
+   * Messaggio della vista vuota: distingue "progetto senza risorse" da "filtro
+   * attivo che esclude tutto" (prima il filtro mostrava lo stesso testo
+   * fuorviante "No Apex classes, triggers, or LWC components found").
+   */
+  private buildPlaceholder(): VirtualFolderItem {
+    const label = !this.hasSupportedResources
+      ? 'No Apex classes, triggers, or LWC components found'
+      : this.filter === 'ALL'
+        ? 'No resources found'
+        : `${this.filter} resources are hidden by the active filter`;
+
+    return new VirtualFolderItem({
+      label,
+      kind: 'folder',
+      collapsibleState: vscode.TreeItemCollapsibleState.None,
+      id: 'placeholder:no-files'
+    });
   }
 
   getTreeItem(element: VirtualFolderItem): vscode.TreeItem {
@@ -161,7 +188,7 @@ export class VirtualFoldersProvider implements
   }
 
   getChildren(element?: VirtualFolderItem): vscode.ProviderResult<VirtualFolderItem[]> {
-    if (!this.workspaceRoot) {
+    if (this.workspaceRoots.length === 0) {
       return [];
     }
 
@@ -290,18 +317,14 @@ export class VirtualFoldersProvider implements
   }
 
   private buildTree(): VirtualFolderItem[] {
-    const apexFiles = findApexClasses(this.workspaceRoot);
-    const triggerFiles = findApexTriggers(this.workspaceRoot);
-    const lwcComponents = findLwcComponents(this.workspaceRoot);
+    const apexFiles = findApexClasses(this.workspaceRoots);
+    const triggerFiles = findApexTriggers(this.workspaceRoots);
+    const lwcComponents = findLwcComponents(this.workspaceRoots);
 
-    if (!apexFiles.length && !triggerFiles.length && !lwcComponents.length) {
-      const placeholder = new VirtualFolderItem({
-        label: 'No Apex classes, triggers, or LWC components found',
-        kind: 'folder',
-        collapsibleState: vscode.TreeItemCollapsibleState.None,
-        id: 'placeholder:no-files'
-      });
-      return [placeholder];
+    this.hasSupportedResources = apexFiles.length > 0 || triggerFiles.length > 0 || lwcComponents.length > 0;
+
+    if (!this.hasSupportedResources) {
+      return [];
     }
 
     type FileEntry = {

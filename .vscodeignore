@@ -16,3 +16,10 @@ vsc-extension-quickstart.md
 **/.vscode-test.*
 AGENTS.md
 **/*.vsix
+
+# Alla webview serve solo il bundle JointJS: il resto delle dipendenze no.
+node_modules/**
+!node_modules/@joint/core/dist/joint.min.js
+
+# I test compilati non fanno parte del pacchetto.
+out/test/**

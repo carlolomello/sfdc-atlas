@@ -83,7 +83,8 @@ Scarica l'ultima versione:
 
 | Versione | Download | Data |
 |---|---|---|
-| **0.1.4** | [sfdc-atlas-0.1.4.vsix](https://github.com/carlolomello/sfdc-atlas/raw/main/releases/sfdc-atlas-0.1.4.vsix) | 2026-12-04 |
+| **0.2.0** | [sfdc-atlas-0.2.0.vsix](https://github.com/carlolomello/sfdc-atlas/raw/main/releases/sfdc-atlas-0.2.0.vsix) | 2026-12-04 |
+| 0.1.4 | [sfdc-atlas-0.1.4.vsix](https://github.com/carlolomello/sfdc-atlas/raw/main/releases/sfdc-atlas-0.1.4.vsix) | 2026-12-04 |
 | 0.1.3 | [sfdc-atlas-0.1.3.vsix](https://github.com/carlolomello/sfdc-atlas/raw/main/releases/sfdc-atlas-0.1.3.vsix) | 2026-12-03 |
 | 0.1.2 | [sfdc-atlas-0.1.2.vsix](https://github.com/carlolomello/sfdc-atlas/raw/main/releases/sfdc-atlas-0.1.2.vsix) | 2026-12-01 |
 | 0.1.1 | [sfdc-atlas-0.1.1.vsix](https://github.com/carlolomello/sfdc-atlas/raw/main/releases/sfdc-atlas-0.1.1.vsix) | 2026-12-01 |

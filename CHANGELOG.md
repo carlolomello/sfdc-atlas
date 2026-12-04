@@ -4,6 +4,26 @@ All notable changes to the "sfdc-atlas" extension will be documented in this fil
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.2.0] - 2026-12-04
+
+### Fixed
+
+- **`@tag` letto oltre la propria riga** — La regex di estrazione non si fermava a fine riga: con `// @tag billing` seguito dalla dichiarazione della classe, il tag diventava `billing\npublic with sharing class Foo { … }`. Ora il tag è limitato alla riga (`/@tag[ \t]+([^\r\n*]+)/g`) e viene sempre trimmato.
+- **`@path` letto dentro le stringhe** — Una stringa come `String s = "@path Fake.Path";` veniva letta come annotazione e creava una cartella virtuale inesistente. Ora `@path` viene cercato solo nel testo dei commenti (`//`, `/* */`, `/** */`).
+- **Percorsi SFDX hardcoded** — Scansione e watcher usavano `force-app/main/default/...`: un progetto con `packageDirectories` diverso da `force-app` (per esempio `src` o `unpackaged`) restava vuoto. Ora le cartelle di pacchetto si leggono da `sfdx-project.json` (voci `default: true`, altrimenti tutte quelle dichiarate) e si supporta sia `<pkg>/main/default/<sub>` sia `<pkg>/<sub>`.
+- **Template literal nel parser** — `stripCommentsAndStrings` gestiva solo stringhe con apici singoli: il contenuto di una template literal veniva analizzato come codice e produceva relazioni fantasma. Ora le template literal (e le stringhe con doppi apici) vengono trattate come testo.
+- **Multi-root** — Le viste e il diagramma leggevano solo `workspaceFolders[0]`: in un workspace multi-root i progetti nelle altre cartelle restavano invisibili. Ora scansione, watcher e viste raccolgono tutte le cartelle del workspace.
+- **Classi omonime** — Il lookup per nome (`nodeByLabel`) sovrascriveva le entità con lo stesso nome: ora un nome può risolvere su più nodi e la relazione è creata solo verso i tipi compatibili (una classe Apex omonima di un componente LWC non viene più confusa).
+- **Zoom non persistito** — `UmlLayoutState.zoom` non veniva mai letto né scritto e ogni riapertura del pannello ripartiva da 100%. Ora lo zoom viene salvato nel layout (debounce 250 ms) e ripristinato all'apertura.
+- **Empty state fuorviante** — Con un filtro attivo che escludeva tutto, la lista risorse sembrava vuota senza spiegazione e la vista Virtual Folders mostrava "No Apex classes, triggers, or LWC components found". Ora compare "No resources match the current filter" e il segnaposto distingue progetto senza risorse da filtro attivo.
+
+### Improved
+
+- **Cache su `mtime`** — Ogni refresh rileggeva in modo sincrono tutti i file del progetto e `buildFullGraph` veniva ricostruito per intero a ogni "Add Related". Ora nodi, corpi senza commenti e grafo completo sono in cache e vengono riletti solo se il file cambia (`mtime`/dimensione).
+- **Filtro lista risorse** — "Select All"/"Clear All" ora agiscono solo sulle righe visibili (rispettano ricerca e tag attivo) e le sezioni rimaste senza risultati vengono nascoste.
+- **VSIX più leggero** — `.vscodeignore` non escludeva `out/test/**` né le dipendenze: nel pacchetto finivano i test compilati e tutto `@joint/core` (150 file, 5,55 MB). Ora entra solo `@joint/core/dist/joint.min.js`.
+- **`npm test`** — Lo script `vscode-test` non aveva configurazione. Aggiunti `.vscode-test.mjs` e un progetto fixture minimo (`src/test/fixtures/sample-project`) su cui i test possono girare; aggiornati `@vscode/test-electron` 3.1.0 e `@vscode/test-cli` 0.0.15 (la 2.5.2 cercava `Contents/MacOS/Electron`, mentre VS Code 1.110+ spedisce `Contents/MacOS/Code`).
+
 ## [0.1.4] - 2026-12-04
 
 ### Added

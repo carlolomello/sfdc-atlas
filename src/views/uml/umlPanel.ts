@@ -11,8 +11,14 @@ let _panelExtUri: vscode.Uri | undefined;
 let _panelFullGraph: { nodes: UmlNodeData[]; relationships: UmlRelationship[] } | undefined;
 let _sidebarView: vscode.WebviewView | undefined;
 
+/** Tutte le cartelle del workspace: in multi-root si scansionano tutte. */
+function getRoots(): string[] {
+  return (vscode.workspace.workspaceFolders ?? []).map(folder => folder.uri.fsPath);
+}
+
+/** Radice del file di layout: la prima cartella del workspace. */
 function getRoot(): string | undefined {
-  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  return getRoots()[0];
 }
 
 function getThemeKind(): 'dark' | 'light' {
@@ -171,6 +177,9 @@ window.addEventListener('message', function(e){
         case 'nodeMoved':
           UmlPanel._handleNodeMoved(msg.id as string, msg.x as number, msg.y as number);
           break;
+        case 'zoomChanged':
+          UmlPanel._handleZoomChanged(msg.zoom as number);
+          break;
         case 'addRelated':
           UmlPanel._handleAddRelated(msg.id as string);
           break;
@@ -211,7 +220,7 @@ window.addEventListener('message', function(e){
       console.log('[VIRTUAL UML] _loadPanelData, root =', root);
       const saved = loadLayout(root);
       _panelLayout = saved ?? buildEmptyLayout();
-      const scanned = scanResources(root);
+      const scanned = scanResources(getRoots());
       const items: UmlResourceItem[] = scanned.items.map(i => ({
         id: i.id, label: i.label, filePath: i.filePath, kind: i.kind, sourceType: i.sourceType,
       }));
@@ -230,7 +239,8 @@ window.addEventListener('message', function(e){
       }
       _panelInstance.webview.postMessage({
         type: 'init', items, selectedFiles: _panelLayout.selectedFiles, nodes, relationships, layoutNodes: _panelLayout.nodes,
-        theme: getThemeKind(), tagMap: buildTagMap(root),
+        zoom: _panelLayout.zoom ?? 1,
+        theme: getThemeKind(), tagMap: buildTagMap(getRoots()),
         showModifiers: _panelLayout.viewOptions?.showModifiers ?? true,
         showMethods: _panelLayout.viewOptions?.showMethods ?? true,
         showProperties: _panelLayout.viewOptions?.showProperties ?? true,
@@ -296,10 +306,12 @@ window.addEventListener('message', function(e){
       return;
     }
 
-    // Refresh full graph to be up-to-date with current disk contents
-    const scanned = scanResources(root);
-    const resourcePaths = scanned.items.map(i => i.filePath);
-    _panelFullGraph = buildFullGraph(resourcePaths);
+    // Il grafo completo è già in cache e viene ricostruito solo quando un file
+    // cambia (watcher → refresh): qui evitiamo una rilettura sincrona di tutto.
+    if (!_panelFullGraph) {
+      const scanned = scanResources(getRoots());
+      _panelFullGraph = buildFullGraph(scanned.items.map(item => item.filePath));
+    }
 
     const normTarget = path.normalize(id).toLowerCase();
     const relatedIds = new Set<string>();
@@ -388,6 +400,15 @@ window.addEventListener('message', function(e){
 
   private static _handleNodeMoved(id: string, x: number, y: number): void {
     _panelLayout.nodes[id] = { x, y };
+    saveLayout(getRoot(), _panelLayout);
+  }
+
+  private static _handleZoomChanged(zoom: number): void {
+    if (!Number.isFinite(zoom) || zoom <= 0) {
+      return;
+    }
+    // Salva lo zoom: altrimenti ogni riapertura del pannello riparte da 100%.
+    _panelLayout.zoom = Math.min(Math.max(zoom, 0.1), 5);
     saveLayout(getRoot(), _panelLayout);
   }
 

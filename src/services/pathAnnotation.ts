@@ -25,8 +25,10 @@ export async function applyOrUpdatePathAnnotation(
 ): Promise<void> {
   const fullText = doc.getText();
 
-  // Caso 1: esiste già una riga @path → sostituisci SOLO quella riga
-  const existingPathLineRegex = /^([ \t]*\*[ \t]*)@path[ \t]+[A-Za-z0-9_.\-]*[ \t]*$/m;
+  // Caso 1: esiste già una riga @path → sostituisci SOLO quella riga.
+  // Accetta sia `* @path X` (JSDoc) sia `// @path X` (commento di riga),
+  // così non si crea un blocco JSDoc duplicato.
+  const existingPathLineRegex = /^([ \t]*(?:\*|\/\/)[ \t]*)@path[ \t]+[A-Za-z0-9_.\-]*[ \t]*$/m;
   const pathLineMatch = fullText.match(existingPathLineRegex);
 
   if (pathLineMatch) {

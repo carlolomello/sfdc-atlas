@@ -54,7 +54,8 @@ export interface UmlLayoutState {
   version: number;
   selectedFiles: string[];
   nodes: Record<string, { x: number; y: number }>;
-  zoom: number;
+  /** Zoom salvato dal webview (1 = 100%); opzionale per i layout scritti prima. */
+  zoom?: number;
   viewOptions?: {
     showModifiers: boolean;
     showMethods: boolean;

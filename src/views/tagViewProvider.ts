@@ -10,7 +10,7 @@ export class TagViewProvider implements vscode.TreeDataProvider<TagTreeItem>, vs
   private rootNodes: TagTreeItem[] = [];
   private filterText: string = '';
 
-  constructor(private workspaceRoot: string | undefined) {
+  constructor(private workspaceRoots: readonly string[]) {
     this.refresh();
   }
 
@@ -23,7 +23,7 @@ export class TagViewProvider implements vscode.TreeDataProvider<TagTreeItem>, vs
   }
 
   refresh(): void {
-    this.rootNodes = this.workspaceRoot ? this.buildTree() : [];
+    this.rootNodes = this.workspaceRoots.length > 0 ? this.buildTree() : [];
     this._onDidChangeTreeData.fire(undefined);
   }
 
@@ -32,7 +32,7 @@ export class TagViewProvider implements vscode.TreeDataProvider<TagTreeItem>, vs
   }
 
   getChildren(element?: TagTreeItem): vscode.ProviderResult<TagTreeItem[]> {
-    if (!this.workspaceRoot) {
+    if (this.workspaceRoots.length === 0) {
       return [];
     }
 
@@ -44,13 +44,13 @@ export class TagViewProvider implements vscode.TreeDataProvider<TagTreeItem>, vs
   }
 
   private buildTree(): TagTreeItem[] {
-    if (!this.workspaceRoot) {
+    if (this.workspaceRoots.length === 0) {
       return [];
     }
 
-    const apexFiles = findApexClasses(this.workspaceRoot);
-    const triggerFiles = findApexTriggers(this.workspaceRoot);
-    const lwcComponents = findLwcComponents(this.workspaceRoot);
+    const apexFiles = findApexClasses(this.workspaceRoots);
+    const triggerFiles = findApexTriggers(this.workspaceRoots);
+    const lwcComponents = findLwcComponents(this.workspaceRoots);
 
     if (!apexFiles.length && !triggerFiles.length && !lwcComponents.length) {
       return [];

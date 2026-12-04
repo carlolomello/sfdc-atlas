@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { VirtualFoldersProvider, FolderFilter } from './views/virtualFoldersProvider';
 import { TagViewProvider } from './views/tagViewProvider';
 import { UmlPanel } from './views/uml/umlPanel';
-import { extractPathAnnotationFromText } from './services/apexMetadata';
+import { extractPathAnnotationFromText, readPackageDirectories } from './services/apexMetadata';
 import { applyOrUpdatePathAnnotation } from './services/pathAnnotation';
 import { VirtualFolderItem } from './models/treeItems';
 
@@ -21,9 +21,35 @@ const SALESFORCE_COMMAND_MAP: Record<string, string> = {
   'sfdcVirtualFolders.deleteSource': 'sf.metadata.delete.source',
 };
 
+/**
+ * Cartelle del workspace: in un multi-root si scansionano tutte e non solo la
+ * prima, altrimenti i progetti nelle altre cartelle restano invisibili.
+ */
+function getSalesforceRoots(): string[] {
+  return (vscode.workspace.workspaceFolders ?? []).map(folder => folder.uri.fsPath);
+}
+
+/**
+ * Pattern dei watcher derivati da `packageDirectories` (default: `force-app`),
+ * sia nella forma `<pkg>/main/default/<sub>` sia in `<pkg>/<sub>`.
+ */
+function buildWatchGlobs(workspaceRoot: string): string[] {
+  const patterns = new Set<string>();
+
+  for (const packageDirectory of readPackageDirectories(workspaceRoot)) {
+    const base = packageDirectory.replace(/\\/g, '/').replace(/\/+$/, '');
+    for (const sub of ['classes', 'triggers', 'lwc']) {
+      patterns.add(`${base}/main/default/${sub}/**/*`);
+      patterns.add(`${base}/${sub}/**/*`);
+    }
+  }
+
+  return [...patterns];
+}
+
 export async function activate(context: vscode.ExtensionContext) {
-  const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-  console.log('[VirtualFolders] activate, workspaceRoot =', root);
+  const roots = getSalesforceRoots();
+  console.log('[VirtualFolders] activate, workspaceRoots =', roots);
 
   // --------- Colori folder Apex e LWC ---------
   // Va PRIMA dei provider, perché i provider costruiscono gli item subito.
@@ -33,7 +59,7 @@ export async function activate(context: vscode.ExtensionContext) {
   VirtualFolderItem.greenFolderIcon = green;
 
   // Provider e TreeView per cartelle virtuali.
-  const foldersProvider = new VirtualFoldersProvider(root);
+  const foldersProvider = new VirtualFoldersProvider(roots);
   const foldersTreeView = vscode.window.createTreeView(VirtualFoldersProvider.VIEW_ID, {
     treeDataProvider: foldersProvider,
     dragAndDropController: foldersProvider,
@@ -50,7 +76,7 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(themeListener);
 
   // Provider e TreeView per i TAG virtuali.
-  const tagsProvider = new TagViewProvider(root);
+  const tagsProvider = new TagViewProvider(roots);
   const tagsTreeView = vscode.window.createTreeView('sfdcVirtualApexTags', {
     treeDataProvider: tagsProvider,
   });
@@ -158,34 +184,30 @@ export async function activate(context: vscode.ExtensionContext) {
     }
   });
 
-  // --------- Watcher su file Apex e LWC ---------
+  // --------- Watcher su file Apex e LWC (tutte le cartelle del workspace) ---------
 
-  if (root) {
-    const apexWatcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(root, 'force-app/main/default/classes/**/*.cls')
-    );
+  if (roots.length > 0) {
+    const watchers: vscode.FileSystemWatcher[] = [];
 
-    apexWatcher.onDidCreate(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
-    apexWatcher.onDidChange(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
-    apexWatcher.onDidDelete(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
+    const onDiskChange = () => {
+      foldersProvider.refresh();
+      tagsProvider.refresh();
+      UmlPanel.refresh();
+    };
 
-    const lwcWatcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(root, 'force-app/main/default/lwc/**/*.*')
-    );
+    for (const workspaceRoot of roots) {
+      for (const glob of buildWatchGlobs(workspaceRoot)) {
+        const watcher = vscode.workspace.createFileSystemWatcher(
+          new vscode.RelativePattern(workspaceRoot, glob)
+        );
+        watcher.onDidCreate(onDiskChange);
+        watcher.onDidChange(onDiskChange);
+        watcher.onDidDelete(onDiskChange);
+        watchers.push(watcher);
+      }
+    }
 
-    lwcWatcher.onDidCreate(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
-    lwcWatcher.onDidChange(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
-    lwcWatcher.onDidDelete(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
-
-    const triggerWatcher = vscode.workspace.createFileSystemWatcher(
-      new vscode.RelativePattern(root, 'force-app/main/default/triggers/**/*.trigger')
-    );
-
-    triggerWatcher.onDidCreate(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
-    triggerWatcher.onDidChange(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
-    triggerWatcher.onDidDelete(() => { foldersProvider.refresh(); tagsProvider.refresh(); UmlPanel.refresh(); });
-
-    context.subscriptions.push(apexWatcher, lwcWatcher, triggerWatcher);
+    context.subscriptions.push(...watchers);
   }
 
   const editorListener = vscode.window.onDidChangeActiveTextEditor(async editor => {

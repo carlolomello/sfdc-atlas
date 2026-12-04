@@ -2,7 +2,7 @@
   "name": "sfdc-atlas",
   "displayName": "SFDC Atlas",
   "description": "Atlas for your Salesforce org: virtual folders, tags and interactive UML diagrams for Apex, LWC and triggers.",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "publisher": "CarloLomello",
   "license": "SEE LICENSE IN LICENSE",
   "repository": {
@@ -275,8 +275,8 @@
     "@types/mocha": "^10.0.10",
     "@types/node": "22.x",
     "@types/vscode": "^1.118.0",
-    "@vscode/test-cli": "^0.0.11",
-    "@vscode/test-electron": "^2.5.2",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.1.0",
     "eslint": "^9.39.3",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.56.1"
