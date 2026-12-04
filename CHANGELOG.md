@@ -4,6 +4,12 @@ All notable changes to the "sfdc-atlas" extension will be documented in this fil
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.1.4] - 2026-12-04
+
+### Added
+
+- **Focus Virtual UML** — Nuovo comando `Focus Virtual UML` che riporta il focus sul diagramma UML da qualsiasi punto del workspace: se il pannello è aperto lo porta in primo piano mantenendo i nodi disposti, altrimenti rivela la view `Virtual UML` della barra laterale. È raggiungibile dal Command Palette ed è un'icona nell'header di `Virtual Folders` e `Virtual Tags`.
+
 ## [0.1.3] - 2026-12-03
 
 ### Fixed

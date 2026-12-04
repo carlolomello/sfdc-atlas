@@ -147,6 +147,10 @@ export async function activate(context: vscode.ExtensionContext) {
     UmlPanel.openOrFocus(context.extensionUri);
   });
 
+  const focusUmlCommand = vscode.commands.registerCommand('sfdcVirtualFolders.focusUml', () => {
+    UmlPanel.focus(context.extensionUri);
+  });
+
   const openToSideCommand = vscode.commands.registerCommand('sfdcVirtualFolders.openToSide', (item?: unknown) => {
     const uri = (item as { resourceUri?: vscode.Uri } | undefined)?.resourceUri;
     if (uri) {
@@ -260,6 +264,7 @@ export async function activate(context: vscode.ExtensionContext) {
     filterTagsCommand,
     filterFoldersTypeCommand,
     openUmlCommand,
+    focusUmlCommand,
     openToSideCommand,
     editorListener
   );

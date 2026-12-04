@@ -184,6 +184,22 @@ window.addEventListener('message', function(e){
     UmlPanel._loadPanelData();
   }
 
+  /**
+   * Porta il focus sul diagramma UML da qualsiasi punto del workspace:
+   * se il pannello è aperto lo riporta in primo piano con il focus,
+   * altrimenti rivela la view "Virtual UML" della barra laterale.
+   */
+  static focus(extensionUri: vscode.Uri): void {
+    _panelExtUri = extensionUri;
+    if (_panelInstance) {
+      _panelInstance.reveal(undefined, false);
+      return;
+    }
+    // Nessun pannello aperto: VS Code crea automaticamente il comando
+    // "<viewId>.focus", che rivela la view e le assegna il focus.
+    void vscode.commands.executeCommand('sfdcUmlDiagram.focus');
+  }
+
   static refresh(): void {
     UmlPanel._loadPanelData();
   }
